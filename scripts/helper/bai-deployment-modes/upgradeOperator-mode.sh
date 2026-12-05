@@ -1206,6 +1206,14 @@ function upgradeoperator_mode(){
     
     # Make changes to the elasticsearch CR to support the opensearch version 2.19.0 shipped with BAI Standalone 25.0.0
     patch_elasticsearch_cr "$BAI_SERVICES_NS"
+
+    ############## Start - Check ibm-events-v1-conversion RBAC prerequisite ##############
+    # BAI Standalone always depends on the Events Operator.  Upgrading from v5.2.1 to v7.x
+    # requires a ClusterRole and ClusterRoleBinding (ibm-events-v1-conversion) that can only
+    # be applied by a cluster administrator.  check_ibm_events_v1_conversion_rbac() verifies
+    # they exist and exits with instructions if they do not — it never applies them itself.
+    check_ibm_events_v1_conversion_rbac "$TARGET_PROJECT_NAME"
+    ############## End - Check ibm-events-v1-conversion RBAC prerequisite ##############
     
     ############## Start - Decide whether to create savepoint for Flink job ##############
     # NOTES: No need to create save point for upgrade IFIX by IFIX
