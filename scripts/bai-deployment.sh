@@ -615,7 +615,7 @@ function select_flink_job(){
 
 function get_local_registry_password(){
     printf "\n"
-    printf "\x1B[1mEnter the password for your docker registry: \x1B[0m"
+    printf "\x1B[1mEnter the password for your docker registry: \x1B[0m\n"
     local_registry_password=""
     while [[ $local_registry_password == "" ]];
     do
@@ -637,14 +637,14 @@ function get_local_registry_password_double(){
                 printf "\n"
                 while [[ $pwd == '' ]] # While pwd is empty...
                 do
-                        printf "\x1B[1mEnter the password for your docker registry: \x1B[0m"
+                        printf "\x1B[1mEnter the password for your docker registry: \x1B[0m\n"
                         read -rsp " " pwd
                 done
 
                 printf "\n"
                 while [[ $pwd2 == '' ]]  # While pwd is empty...
                 do
-                        printf "\x1B[1mEnter the password again: \x1B[0m"
+                        printf "\x1B[1mEnter the password again: \x1B[0m\n"
                         read -rsp " " pwd2
                 done
 
@@ -741,7 +741,7 @@ function get_local_registry_server(){
     if [[ "${REGISTRY_TYPE}" == "internal" && ("${OCP_VERSION}" == "4.4OrLater") ]];then
         #This is required for docker/podman login validation.
         printf "\x1B[1mEnter the public image registry or route (e.g., default-route-openshift-image-registry.apps.<hostname>). \n\x1B[0m"
-        printf "\x1B[1mThis is required for docker/podman login validation: \x1B[0m"
+        printf "\x1B[1mThis is required for docker/podman login validation: \x1B[0m\n"
         local_public_registry_server=""
         while [[ $local_public_registry_server == "" ]]
         do
@@ -758,7 +758,7 @@ function get_local_registry_server(){
     then
         printf "\n"
         printf "\x1B[1mEnter the local image registry (e.g., image-registry.openshift-image-registry.svc:5000/<project>)\n\x1B[0m"
-        printf "\x1B[1mThis is required to pull container images and Kubernetes secret creation: \x1B[0m"
+        printf "\x1B[1mThis is required to pull container images and Kubernetes secret creation: \x1B[0m\n"
         builtin_dockercfg_secrect_name=$(${CLI_CMD} get secret | grep default-dockercfg | awk '{print $1}')
         if [ -z "$builtin_dockercfg_secrect_name" ]; then
             DOCKER_RES_SECRET_NAME="ibm-entitlement-key"
@@ -767,7 +767,7 @@ function get_local_registry_server(){
         fi
     elif [[ "${REGISTRY_TYPE}" == "external" || $PLATFORM_SELECTED == "other" ]]
     then
-        printf "\x1B[1mEnter the URL to the docker registry, for example: abc.xyz.com: \x1B[0m"
+        printf "\x1B[1mEnter the URL to the docker registry, for example: abc.xyz.com: \x1B[0m\n"
     fi
     local_registry_server=""
     while [[ $local_registry_server == "" ]]
@@ -795,7 +795,7 @@ function get_local_registry_server(){
 function get_local_registry_user(){
     # For Local Registry User
     printf "\n"
-    printf "\x1B[1mEnter the user name for your docker registry: \x1B[0m"
+    printf "\x1B[1mEnter the user name for your docker registry: \x1B[0m\n"
     local_registry_user=""
     while [[ $local_registry_user == "" ]]
     do
@@ -1762,6 +1762,30 @@ function create_project() {
     fi
 }
 
+function patch_edb_configmap(){
+# DBACLD-166239 -> Update EDB configmap ibm-zen-metastore-edb-cm to add new parameters with CPFS 4.10 or later.
+# During upgrade, we check the existence of the configmap along with these 2 new parameters (DATABASE_ENABLE_SSL and DATABASE_SSL_MODE).
+# If those parameters exists then we will not patch the configmap as the configmap is same for embedded and external postgres.
+# Input:
+#   namespace: The namespace that the configmap is located
+
+local namespace=$1
+
+is_edb_missing_ssl_enable_param=$(${CLI_CMD} get configmap ${ZEN_EDB_CFG} -n $namespace -o jsonpath='{.data.DATABASE_ENABLE_SSL}' 2>&1 )
+is_edb_missing_ssl_mode_param=$(${CLI_CMD} get configmap ${ZEN_EDB_CFG} -n $namespace -o jsonpath='{.data.DATABASE_SSL_MODE}' 2>&1 )
+
+#Patch cm if DATABASE_ENABLE_SSL does not exist
+if [[  -z $is_edb_missing_ssl_enable_param ]]; then
+    info "Patching ${ZEN_EDB_CFG} with DATABASE_ENABLE_SSL parameter"
+    ${CLI_CMD} patch configmap ${ZEN_EDB_CFG} -n $namespace --type=merge -p '{"data": {"DATABASE_ENABLE_SSL":"'true'"}}'
+fi
+#Patch cm if DATABASE_SSL_MODE does not exist
+if [[  -z $is_edb_missing_ssl_mode_param ]]; then
+    info "Patching ${ZEN_EDB_CFG} with DATABASE_SSL_MODE parameter"
+    ${CLI_CMD} patch configmap ${ZEN_EDB_CFG} -n $namespace --type=merge -p '{"data": {"DATABASE_SSL_MODE":"require"}}'
+
+fi
+}
 
 ################################################
 #### Begin - Main step for install operator ####
@@ -2155,6 +2179,14 @@ if [ "$RUNTIME_MODE" == "upgradeOperator" ]; then
             echo "${RED_TEXT}[WARNING]${RESET_TEXT}: ${YELLOW_TEXT}Before proceeding with the upgrade: if you have multiple BAI Standalone deployments on this cluster and you don't want them to be updated, update installPlan approval for BTS and EDB PostgreSQL on the other BAI deployments from \"Automatic\" to \"Manual\".${RESET_TEXT}"
             prompt_press_any_key_to_continue
         fi
+
+        ############## Start - Check ibm-events-v1-conversion RBAC prerequisite ##############
+        # BAI Standalone always depends on the Events Operator.  Upgrading from v5.2.1 to v7.x
+        # requires a ClusterRole and ClusterRoleBinding (ibm-events-v1-conversion) that can only
+        # be applied by a cluster administrator.  check_ibm_events_v1_conversion_rbac() verifies
+        # they exist and exits with instructions if they do not — it never applies them itself.
+        check_ibm_events_v1_conversion_rbac "$TARGET_PROJECT_NAME"
+        ############## End - Check ibm-events-v1-conversion RBAC prerequisite ##############
         ############## Start - Decide which catalog source (GNC/Private) should be used ##############
 
         # Retrieve existing InsightsEngine CR
@@ -2331,7 +2363,7 @@ if [ "$RUNTIME_MODE" == "upgradeOperator" ]; then
             maxRetry=50
             for ((retry=0;retry<=${maxRetry};retry++)); do
                 bai_catalog_pod_name=$(${CLI_CMD} get pod -l=olm.catalogSource=ibm-bai-operator-catalog -n $TEMP_CATALOG_PROJECT_NAME -o 'custom-columns=NAME:.metadata.name,PHASE:.status.phase,READY:.status.containerStatuses[0].ready,DELETED:.metadata.deletionTimestamp' --no-headers | grep 'Running' | grep 'true' | grep '<none>' | head -1 | awk '{print $1}')
-                postgresql_catalog_pod_name=$(${CLI_CMD} get pod -l=olm.catalogSource=cloud-native-postgresql-catalog -n $TEMP_CATALOG_PROJECT_NAME -o 'custom-columns=NAME:.metadata.name,PHASE:.status.phase,READY:.status.containerStatuses[0].ready,DELETED:.metadata.deletionTimestamp' --no-headers | grep 'Running' | grep 'true' | grep '<none>' | head -1 | awk '{print $1}')
+                postgresql_catalog_pod_name=$(${CLI_CMD} get pod -l=olm.catalogSource=ibm-pg-operator-catalog -n $TEMP_CATALOG_PROJECT_NAME -o 'custom-columns=NAME:.metadata.name,PHASE:.status.phase,READY:.status.containerStatuses[0].ready,DELETED:.metadata.deletionTimestamp' --no-headers | grep 'Running' | grep 'true' | grep '<none>' | head -1 | awk '{print $1}')
                 cs_catalog_pod_name=$(${CLI_CMD} get pod -l=olm.catalogSource=$CS_CATALOG_VERSION -n $TEMP_CATALOG_PROJECT_NAME -o 'custom-columns=NAME:.metadata.name,PHASE:.status.phase,READY:.status.containerStatuses[0].ready,DELETED:.metadata.deletionTimestamp' --no-headers | grep 'Running' | grep 'true' | grep '<none>' | head -1 | awk '{print $1}')
                 if [ $ENABLE_PRIVATE_CATALOG -eq 1 ]; then
                     cert_mgr_catalog_pod_name=$(${CLI_CMD} get pod -l=olm.catalogSource=ibm-cert-manager-catalog -n $CERT_MANAGER_PROJECT -o 'custom-columns=NAME:.metadata.name,PHASE:.status.phase,READY:.status.containerStatuses[0].ready,DELETED:.metadata.deletionTimestamp' --no-headers | grep 'Running' | grep 'true' | grep '<none>' | head -1 | awk '{print $1}')
@@ -2346,7 +2378,7 @@ if [ "$RUNTIME_MODE" == "upgradeOperator" ]; then
                         if [[ -z $bai_catalog_pod_name ]]; then
                             warning "Timeout waiting for ibm-bai-operator-catalog catalog pod to be ready in the project \"$TEMP_CATALOG_PROJECT_NAME\""
                         elif [[ -z $postgresql_catalog_pod_name ]]; then
-                            warning "Timeout waiting for cloud-native-postgresql-catalog catalog pod to be ready in the project \"$TEMP_CATALOG_PROJECT_NAME\""
+                            warning "Timeout waiting for ibm-pg-operator-catalog catalog pod to be ready in the project \"$TEMP_CATALOG_PROJECT_NAME\""
                         elif [[ -z $cs_catalog_pod_name ]]; then
                             warning "Timeout waiting for $CS_CATALOG_VERSION catalog pod to be ready in the project \"$TEMP_CATALOG_PROJECT_NAME\""
                         elif [[ -z $cert_mgr_catalog_pod_name ]]; then
@@ -2575,6 +2607,38 @@ if [ "$RUNTIME_MODE" == "upgradeOperator" ]; then
             fi
         fi
 
+        ################## Start - Apply CPFS 4.19.2 operandConfig WORKAROUND ####################
+        # WORKAROUND: https://jsw.ibm.com/browse/DBACLD-251442
+        # CPFS 4.19.2 upgrade issue — patch operandConfig common-service to set
+        # spec.services[].resources[].data.spec.primaryUpdateMethod=restart on the common-service-db
+        # PostgreSQL Cluster resource so CPFS can complete the upgrade without a rolling-update failure.
+        # This is applied immediately after setup_tenant.sh completes so CPFS picks it up on its
+        # next reconcile cycle.  Remove once the CPFS team ships an official fix.
+        if [[ "$SEPARATE_OPERAND_FLAG" == "Yes" ]]; then
+            cpfs_services_ns="$BAI_SERVICES_NS"
+        else
+            cpfs_services_ns="ibm-common-services"
+        fi
+        info "Applying CPFS 4.19.2 workaround: patching operandConfig 'common-service' in namespace \"$cpfs_services_ns\""
+        if ${CLI_CMD} get operandconfig common-service -n "$cpfs_services_ns" --no-headers --ignore-not-found >&3 2>&3; then
+            _cpfs_patched=$(${CLI_CMD} get operandconfig common-service -n "$cpfs_services_ns" -o yaml | \
+              ${CPFS_YQ_PATH} '(.spec.services[] | select(.resources) | .resources[] | select(.apiVersion == "pg.ibm.com/v1" and .kind == "Cluster" and .name == "common-service-db") | .data.spec.primaryUpdateMethod) = "restart"')
+            if [[ -n "$_cpfs_patched" ]]; then
+                echo "$_cpfs_patched" | ${CLI_CMD} apply -f - >&3 2>&3
+                if [[ $? -eq 0 ]]; then
+                    success "Successfully applied CPFS 4.19.2 workaround to operandConfig 'common-service' in namespace \"$cpfs_services_ns\""
+                else
+                    warning "Failed to patch operandConfig 'common-service' in namespace \"$cpfs_services_ns\" — apply the following command manually:"
+                    echo "  ${CLI_CMD} get operandconfig common-service -n $cpfs_services_ns -o yaml | ${CPFS_YQ_PATH} '(.spec.services[] | select(.resources) | .resources[] | select(.apiVersion == \"pg.ibm.com/v1\" and .kind == \"Cluster\" and .name == \"common-service-db\") | .data.spec.primaryUpdateMethod) = \"restart\"' | ${CLI_CMD} apply -f -"
+                fi
+            else
+                warning "Could not read operandConfig 'common-service' from namespace \"$cpfs_services_ns\" — skipping CPFS 4.19.2 workaround."
+            fi
+        else
+            info "operandConfig 'common-service' not found in namespace \"$cpfs_services_ns\" — skipping CPFS 4.19.2 workaround."
+        fi
+        ################## End - Apply CPFS 4.19.2 operandConfig WORKAROUND ####################
+
         # Check IBM Cloud Pak foundational services Operator $CS_OPERATOR_VERSION
         maxRetry=30
         echo "****************************************************************************"
@@ -2678,6 +2742,9 @@ if [ "$RUNTIME_MODE" == "upgradeOperator" ]; then
             fi
         done
         success "Completed the check for channels of all subscriptions of BAI Standalone operators"
+
+        # DBACLD-166239 -> Update EDB configmap ibm-zen-metastore-edb-cm to add new parameters with CPFS 4.10 or later by calling patch_edb_configmap()
+        patch_edb_configmap $BAI_SERVICES_NS
 
          # Patch the BTS datastore secret and CM if required
         # https://jsw.ibm.com/browse/DBACLD-238245 and https://jsw.ibm.com/browse/DBACLD-238583
@@ -2982,6 +3049,38 @@ if [[ "$RUNTIME_MODE" == "upgradeDeploymentStatus" ]]; then
             exit 1
         fi
     fi
+
+    ################## Start - Apply CPFS 4.19.2 operandConfig WORKAROUND ####################
+    # WORKAROUND: https://jsw.ibm.com/browse/DBACLD-251442
+    # Applied once at the start of upgradeDeploymentStatus to unblock zenService if it is stuck
+    # at 71% due to the common-service-db PostgreSQL primary update failing with switchover.
+    # Patching operandConfig here ensures the fix is in place before zen monitoring begins.
+    # Remove once the CPFS team ships an official fix.
+    if [[ "$SEPARATE_OPERAND_FLAG" == "Yes" ]]; then
+        cpfs_services_ns="$BAI_SERVICES_NS"
+    else
+        cpfs_services_ns="ibm-common-services"
+    fi
+    info "Applying CPFS 4.19.2 workaround: patching operandConfig 'common-service' in namespace \"$cpfs_services_ns\""
+    if ${CLI_CMD} get operandconfig common-service -n "$cpfs_services_ns" --no-headers --ignore-not-found >&3 2>&3; then
+        _cpfs_patched=$(${CLI_CMD} get operandconfig common-service -n "$cpfs_services_ns" -o yaml | \
+          ${CPFS_YQ_PATH} '(.spec.services[] | select(.resources) | .resources[] | select(.apiVersion == "pg.ibm.com/v1" and .kind == "Cluster" and .name == "common-service-db") | .data.spec.primaryUpdateMethod) = "restart"')
+        if [[ -n "$_cpfs_patched" ]]; then
+            echo "$_cpfs_patched" | ${CLI_CMD} apply -f - >&3 2>&3
+            if [[ $? -eq 0 ]]; then
+                success "Successfully applied CPFS 4.19.2 workaround to operandConfig 'common-service' in namespace \"$cpfs_services_ns\""
+            else
+                warning "Failed to patch operandConfig 'common-service' in namespace \"$cpfs_services_ns\" — apply the following command manually:"
+                echo "  ${CLI_CMD} get operandconfig common-service -n $cpfs_services_ns -o yaml | ${CPFS_YQ_PATH} '(.spec.services[] | select(.resources) | .resources[] | select(.apiVersion == \"pg.ibm.com/v1\" and .kind == \"Cluster\" and .name == \"common-service-db\") | .data.spec.primaryUpdateMethod) = \"restart\"' | ${CLI_CMD} apply -f -"
+            fi
+        else
+            warning "Could not read operandConfig 'common-service' from namespace \"$cpfs_services_ns\" — skipping CPFS 4.19.2 workaround."
+        fi
+    else
+        info "operandConfig 'common-service' not found in namespace \"$cpfs_services_ns\" — skipping CPFS 4.19.2 workaround."
+    fi
+    ################## End - Apply CPFS 4.19.2 operandConfig WORKAROUND ####################
+
     # check for zenStatus and currentverison for zen
 
     zen_service_name=$(${CLI_CMD} get zenService --no-headers --ignore-not-found -n $BAI_SERVICES_NS |awk '{print $1}')
@@ -2999,7 +3098,8 @@ if [[ "$RUNTIME_MODE" == "upgradeDeploymentStatus" ]]; then
 
             zenservice_version=$(${CLI_CMD} get zenService $zen_service_name --no-headers --ignore-not-found -n $BAI_SERVICES_NS -o jsonpath='{.status.currentVersion}')
             isCompleted=$(${CLI_CMD} get zenService $zen_service_name --no-headers --ignore-not-found -n $BAI_SERVICES_NS -o jsonpath='{.status.zenStatus}')
-            isProgressDone=$(${CLI_CMD} get zenService $zen_service_name --no-headers --ignore-not-found -n $BAI_SERVICES_NS -o jsonpath='{.status.Progress}')
+            # DBACLD-165802:Updated zenService check from "Progress" to "progress" for CPFS 4.10 and above.
+            isProgressDone=$(${CLI_CMD} get zenService $zen_service_name --no-headers --ignore-not-found -n $BAI_SERVICES_NS -o jsonpath='{.status.progress}')
             if [[ "$isCompleted" != "Completed" || "$isProgressDone" != "100%" || "$zenservice_version" != "${ZEN_OPERATOR_VERSION//v/}" ]]; then
                 clear
                 BAI_DEPLOYMENT_STATUS="Waiting for the zenService to be ready (could take up to 120 minutes) before upgrade the BAI Standalone capabilities..."
@@ -3108,6 +3208,7 @@ if [[ "$RUNTIME_MODE" == "upgradeDeploymentStatus" ]]; then
             patch_strimzi_podset $bai_operators_namespace $bai_services_namespace
         fi
         printf '%s\n' "$(clear; show_bai_upgrade_status)"
+        show_events_operator_status $bai_operators_namespace
         sleep 30
     done
 fi
