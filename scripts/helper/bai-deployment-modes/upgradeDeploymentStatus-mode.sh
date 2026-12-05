@@ -160,6 +160,7 @@ function upgradedeploymentstatus_mode(){
             patch_strimzi_podset $bai_operators_namespace $bai_services_namespace
         fi
         printf '%s\n' "$(show_bai_upgrade_status)"
+        show_events_operator_status $bai_operators_namespace
         sleep 30
     done
 }

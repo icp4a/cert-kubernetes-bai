@@ -65,7 +65,7 @@ spec:
                       - ppc64le
       initContainers:
         - name: folder-prepare-container
-          image: icr.io/cpopen/icp4a-insights-engine-operator@sha256:5a3d0a8ca9fee988105860d63e405384db6bfc5447fa6112919c0b41c493fca8
+          image: icr.io/cpopen/icp4a-insights-engine-operator@sha256:15645bbefb9714eefe6eb9b68585147404b0d98072f7f674d04a87b0901c2e60
           imagePullPolicy: IfNotPresent
           securityContext:
             readOnlyRootFilesystem: true
@@ -137,7 +137,7 @@ spec:
               value: "10"
             - name: bai_license
               value: BAI
-          image: icr.io/cpopen/icp4a-insights-engine-operator@sha256:5a3d0a8ca9fee988105860d63e405384db6bfc5447fa6112919c0b41c493fca8
+          image: icr.io/cpopen/icp4a-insights-engine-operator@sha256:15645bbefb9714eefe6eb9b68585147404b0d98072f7f674d04a87b0901c2e60
           imagePullPolicy: IfNotPresent
           livenessProbe:
             httpGet:
