@@ -2170,6 +2170,14 @@ if [ "$RUNTIME_MODE" == "upgradeOperator" ]; then
                 IFS=$OIFS
             fi
         fi
+
+        ############## Start - Check ibm-events-v1-conversion RBAC prerequisite ##############
+        # BAI Standalone always depends on the Events Operator.  Upgrading from v5.2.1 to v7.x
+        # requires a ClusterRole and ClusterRoleBinding (ibm-events-v1-conversion) that can only
+        # be applied by a cluster administrator.  check_ibm_events_v1_conversion_rbac() verifies
+        # they exist and exits with instructions if they do not — it never applies them itself.
+        check_ibm_events_v1_conversion_rbac "$TARGET_PROJECT_NAME"
+        ############## End - Check ibm-events-v1-conversion RBAC prerequisite ##############
         ############## Start - Decide whether to create savepoint for Flink job ##############
         # NOTES: No need to create save point for upgrade IFIX by IFIX
         # Checking CSV for bai-operator to decide whether to do BAI save point during IFIX to IFIX upgrade
@@ -3411,6 +3419,7 @@ if [[ "$RUNTIME_MODE" == "upgradeDeploymentStatus" ]]; then
             patch_strimzi_podset $bai_operators_namespace $bai_services_namespace
         fi
         printf '%s\n' "$(show_bai_upgrade_status)"
+        show_events_operator_status $bai_operators_namespace
         sleep 30
     done
 fi

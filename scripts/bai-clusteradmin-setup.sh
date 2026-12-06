@@ -1262,6 +1262,11 @@ function prepare_olm_install() {
       fi
     done
 
+    # DBACLD-264851: Patch OperandRegistry common-service to replace the stale ibm-events-operator
+    # channel v7.0 (embedded by the Foundation operator bundle) with v7.2, so that ODLM can resolve
+    # the Kafka/OpenSearch subscription against the available CatalogSource.
+    patch_operandregistry_events_channel "$temp_project_name"
+
     echo
     if [[ $NON_ADMIN == "false" && $user_name != "Cluster Admin" ]]; then
         printf '%b' "Adding the user ${user_name} to the ibm-bai-operator role..."
